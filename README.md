@@ -1,3 +1,8 @@
+> [!NOTE]
+> **Unofficial experimental fork (`feat/iphone-control`)** — This repository is an unofficial community prototype based on the MIT-licensed [T3 Code](https://github.com/pingdotgg/t3code) source code and is **not affiliated with, endorsed by, or maintained by T3 Tools, Inc.** (see [TRADEMARK.md](./TRADEMARK.md)).
+>
+> It adds built-in [`iphone-control`](https://github.com/Derrors/iphone-control) integration with a live **Remote iPhone** Simulator-bezel side panel, real-time agent tap/swipe overlays, inline chat screenshot strips, and one-click setup. See **[DEMO.md](./DEMO.md)** for setup & demo instructions and **[design.md](./design.md)** for architecture notes.
+
 <p align="center">
   <a href="https://t3.codes">
     <img src="./assets/prod/t3-black-web-icon-192x192.png" width="80" height="80" alt="T3 Code logo" />

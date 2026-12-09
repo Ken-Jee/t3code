@@ -1,6 +1,9 @@
-# Demo Guide: Remote iPhone in T3 Code
+# Demo Guide: Remote iPhone (Unofficial Fork)
 
-Run a coding agent in T3 Code that drives a real iPhone over USB or Wi-Fi (via [`iphone-control`](https://github.com/Derrors/iphone-control)) while streaming the live phone screen beside your thread in the **Remote iPhone** side panel, with agent taps, long-presses, and swipes overlaid in real time.
+> [!NOTE]
+> **Unofficial experimental fork:** This branch (`feat/iphone-control`) is an unofficial prototype based on the MIT-licensed [T3 Code](https://github.com/pingdotgg/t3code) source code. It is **not affiliated with, endorsed by, or maintained by T3 Tools, Inc.** (see [TRADEMARK.md](./TRADEMARK.md)).
+
+Run a coding agent that drives a real iPhone over USB or Wi-Fi (via [`iphone-control`](https://github.com/Derrors/iphone-control)) while streaming the live phone screen beside your thread inside a floating dark-mode iPhone Simulator bezel — complete with real-time tap/long-press/swipe overlays, inline chat screenshot thumbnails with full-screen lightbox, and zero-friction setup.
 
 > **Safety reminder:** `iphone-control` drives a real phone. Keep tool confirmation enabled before any action that pays, deletes, sends messages, or changes account settings. Never commit tokens, UDIDs, passcodes, or real device IPs.
 
@@ -54,11 +57,11 @@ sudo apt install usbmuxd
    iphone-control status
    iphone-control doctor
    ```
-5. _(Optional, recommended if your browser cannot decode HEVC — e.g. Firefox or Linux Chrome without HW HEVC — or if T3 Code runs on a different machine than the iPhone host)_ Start the viewer for H.264 transcoding and LAN streaming:
+5. _(Optional, recommended if your browser cannot decode HEVC — e.g. Firefox or Linux Chrome without HW HEVC — or if the server runs on a different machine than the iPhone host)_ Start the viewer for H.264 transcoding and LAN streaming:
    ```bash
    # Local host (for H.264 fallback alongside HEVC):
    iphone-control viewer
-   # Or expose over LAN HTTPS for a remote T3 server:
+   # Or expose over LAN HTTPS for a remote host:
    iphone-control viewer --lan
    # Print the bearer login token:
    iphone-control viewer token
@@ -66,10 +69,10 @@ sudo apt install usbmuxd
 
 ---
 
-## 3. Build & Run This T3 Code Fork
+## 3. Build & Run This Fork
 
 ```bash
-git clone https://github.com/<your-fork>/t3code.git
+git clone https://github.com/Ken-Jee/t3code.git
 cd t3code
 git checkout feat/iphone-control
 pnpm install --frozen-lockfile
@@ -90,32 +93,39 @@ pnpm run start
 
 ---
 
-## 4. Enable Remote iPhone in T3 Code
+## 4. Quick Setup
 
-1. Open T3 Code in your browser and go to **Settings → Devices**.
-2. Scroll to the **Remote iPhone** section:
-   - Toggle **Enable Remote iPhone** on.
-   - **Binary path:** leave blank to use `iphone-control` from `PATH`, or enter your custom path (e.g. `/path/to/iphone-control/target/release/iphone-control`).
-   - **Connection mode:**
-     - **Local daemon** (default): T3 connects directly to `iphone-control daemon`'s Unix socket (`ctl.sock`) for ~60 fps iOS 27+ HEVC streaming and spawns `iphone-control mcp` over stdio for agents.
-     - **Remote viewer:** enter your viewer URL (e.g. `https://<iphone-host>:8200`) and paste the token from `iphone-control viewer token` (stored in T3's server secret store and redacted from clients).
-   - **Device address or UDID:** optional placeholder `<iphone-ip>` or specific UDID when multiple devices are attached.
-   - Click **Save**.
-3. Open any thread, open the right-hand panel, and select **Remote iPhone** (or press **`I`** in the surface launcher).
-   - _No physical phone handy?_ Click **Try Simulated Preview** (or **Simulate** in the panel header) to inspect the live 30 fps mock iPhone feed and test **Demo tap** / **Demo swipe** overlays immediately.
+### Fastest path: right inside the Remote iPhone panel
+
+1. Open any thread and open **Remote iPhone** in the right-hand panel launcher (or press **`I`**).
+2. Click **Turn on** directly inside the empty phone bezel — no need to leave your thread.
+3. The panel automatically checks for your local `iphone-control` daemon and starts streaming as soon as your phone is reachable:
+   - If the daemon isn't running yet, the panel shows a copyable `iphone-control` command and auto-polls until it connects.
+   - Streaming from another host or viewer URL? Click **Viewer URL?**, paste the address (e.g. `https://<iphone-host>:8200`) and optional token, and click **Connect**.
+   - _No physical phone handy?_ Click **Try simulated iPhone** (or **More (`⋯`) → Simulated iPhone**) to preview the 30 fps mock iPhone feed and test **Demo tap** / **Demo swipe** overlays immediately.
+
+### Fine-tuning in Settings → Devices → Remote iPhone
+
+- **Enable Remote iPhone:** single primary switch; auto-injects the `iphone-control` MCP server into every agent thread.
+- **Test:** live connection probe showing a green check with your device name, active codec (`HEVC`, `H.264`, or `MJPEG`), and round-trip latency in milliseconds.
+- **Developer MCP tools:** optional toggle (`IPHONE_CONTROL_DEV_TOOLS=1`) for app logs, crash reports, install/remove, and Web Inspector.
+- **Connection (collapsible):** expand only when needed to switch between **Local daemon** and **Remote viewer**, set **Viewer URL** / **Viewer token** (stored in the server secret store and redacted from clients), **Daemon socket path**, **Device address or UDID** (`<iphone-ip>`), **Binary path**, or **Fallback poll interval**. All inputs auto-save on blur or Enter.
 
 ---
 
-## 5. 30-Second Video Demo Script
+## 5. What You See During a Live Run (Demo Script)
 
-1. **Setup on screen (0:00–0:05):** Open a T3 Code thread on the left and the **Remote iPhone** side panel on the right showing your live iPhone Home Screen (`HEVC · ~60 fps` badge in the header).
-2. **Prompt the agent (0:05–0:10):** Send this read-only, visually dramatic prompt:
-   > _"On my iPhone, open Settings, scroll down to Battery, tap it, check the top three battery-draining apps in the last 24 hours, then return to the Home Screen and summarize them here."_
-3. **Live execution (0:10–0:25):**
-   - Watch the live phone screen animate in real time beside the chat as `iphone-control` launches **Settings**, scrolls, and taps **Battery**.
-   - Each `iphone_swipe` draws an animated directional trail/arrow over the live screen; each `iphone_tap` / `iphone_tap_element` pulses a green target ring and element box at the exact point coordinates.
-   - Click any chip in the bottom gesture bar to replay its overlay marker.
-4. **Wrap-up (0:25–0:30):** The agent returns to the Home Screen and posts the 3-app summary in the thread.
+1. **Floating iPhone Simulator bezel:** The right panel frames your live phone feed inside a minimal brushed-titanium iPhone bezel (Dynamic Island pill on modern Pro/Island screen sizes, subtle home indicator, and a soft blue bezel glow whenever an `iphone_*` tool is actively running).
+2. **Prompt the agent:** Open the app you want to test on your phone and send a natural prompt in the thread, for example:
+   > _"Test this app on my iPhone — walk through the main tabs, check interactions and edge cases, capture screenshots along the way, and summarize any bugs or polish opportunities."_
+   >
+   > _(Or a quick 30-second read-only demo: "On my iPhone, open Settings, scroll down to Battery, tap it, check the top three battery-draining apps in the last 24 hours, and summarize them here.")_
+3. **Real-time gesture overlays:**
+   - Every `iphone_tap` / `iphone_tap_element` draws a crisp target pulse (and element bounding highlight when available) at the exact screen coordinates.
+   - Every `iphone_long_press` shows an expanding hold ring; every `iphone_swipe` animates a directional trail and arrowhead.
+   - A compact floating pill summarizes the latest touch (e.g. `Tap "Spending"`, `Scrolled down`, `Swiped left`).
+   - Use the subtle **`⋯` (More)** menu in the top-right to toggle **Show/Hide agent touches**, replay any gesture from **Recent gestures**, switch **Lower bandwidth**, **Reconnect**, or jump to **Remote iPhone settings**.
+4. **Inline chat screenshots:** Any `iphone_screenshot` captured by the agent renders inline in the thread timeline as a crisp clickable thumbnail — click any screenshot to inspect it full-size in the dark lightbox.
 
 ---
 
@@ -125,7 +135,7 @@ pnpm run start
   - **Viewer H.264 fallback (`x264` via WebCodecs in Linux Chromium):** measured **~32–73 fps** during active screen updates over Wi-Fi (idles at ~0 fps when the screen is static, since CoreDevice only sends changed frames).
   - **iOS 27+ Native HEVC (`ScreenStream`):** upstream `iphone-control` streams hardware-encoded HEVC directly from CoreDevice at **~60 fps** with zero host encoding; Linux Chromium lacked HW HEVC decode and cleanly auto-negotiated H.264.
   - **Screenshot polling fallback (`op: "screenshot"`):** CoreDevice `capturescreenshot` on iOS 27 only supports lossless PNG (re-encoded to JPEG by the daemon); over Wi-Fi single-shot captures typically yield **~1–4 fps**, which is why the panel always prefers HEVC → H.264 → MJPEG before falling back to polling.
-- **Measured T3 bridge overhead (mock Unix socket — `pnpm run benchmark:iphone-stream` / `node apps/server/scripts/benchmark-iphone-stream.ts`):**
+- **Measured server bridge overhead (mock Unix socket — `pnpm run benchmark:iphone-stream` / `node apps/server/scripts/benchmark-iphone-stream.ts`):**
   - HEVC `ScreenStream` uncapped (24 KB/frame): **9,556.3 fps** (224.0 MB/s, 300 frames in 31.4 ms)
   - HEVC `ScreenStream` 60 fps paced (24 KB/frame): **61.6 fps** (1.44 MB/s, 120 frames in 1,948.6 ms)
   - Screenshot poll → MJPEG (48 KB JPEG base64 round-trip, 0 ms mock capture): **0.51 ms avg** (p50 0.45 ms, p95 0.84 ms)
