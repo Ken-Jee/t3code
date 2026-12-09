@@ -3,6 +3,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   compactIphoneControlWireOutput,
   extractIphoneControlActivity,
+  extractIphoneToolOutputImageCount,
   extractMcpScreenshot,
   normalizeIphoneControlToolName,
   parseElementTapCoordinates,
@@ -212,6 +213,7 @@ describe("extractIphoneControlActivity", () => {
         type: "dynamic_tool",
         toolName: "mcp__iphone-control__iphone_tap_element",
         status: "completed",
+        // oxlint-disable-next-line unicorn/no-thenable -- iphone-control MCP input field is literally named `then`
         input: { text: "Stopwatch", then: "elements" },
         output: {
           structuredContent: {
@@ -275,7 +277,9 @@ describe("extractIphoneControlActivity", () => {
       delivery: "sent",
       elements: [{ label: "Start", type: "Button", x: 340, y: 440, width: 84, height: 84 }],
       screenshot: { width: 440, height: 956, point_width: 440, point_height: 956 },
+      outputImageCount: 1,
     });
+    expect(extractIphoneToolOutputImageCount(compacted)).toBe(1);
     expect(compactIphoneControlWireOutput({ ok: true }, "bash")).toBeUndefined();
   });
 });

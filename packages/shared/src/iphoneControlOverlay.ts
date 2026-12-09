@@ -1,4 +1,5 @@
 import * as DateTime from "effect/DateTime";
+import { toolOutputImages } from "./toolOutput.ts";
 
 const IPHONE_CONTROL_TOOLS = [
   "iphone_status",
@@ -548,7 +549,25 @@ export function compactIphoneControlWireOutput(
     }
   }
 
+  const imageCount = toolOutputImages(output).length;
+  if (imageCount > 0) {
+    result.outputImageCount = imageCount;
+  }
+
   return Object.keys(result).length > 0 ? result : undefined;
+}
+
+/**
+ * Returns the number of `tool-output-image` assets attached to an iphone-control dynamic tool output,
+ * working both on wire-projected compact outputs and unprojected detail outputs.
+ */
+export function extractIphoneToolOutputImageCount(output: unknown): number {
+  const rec = asRecord(output);
+  const compactCount = finiteNumber(rec?.outputImageCount);
+  if (compactCount !== undefined && compactCount > 0) {
+    return Math.min(8, Math.floor(compactCount));
+  }
+  return Math.min(8, toolOutputImages(output).length);
 }
 
 function parseCompactTapped(output: unknown): {

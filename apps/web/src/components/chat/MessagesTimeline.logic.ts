@@ -76,6 +76,10 @@ import type { ThreadHistoryGapSeam } from "@t3tools/client-runtime/state/threads
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import { resolveT3McpToolDefinition } from "@t3tools/shared/t3McpToolPresentation";
 import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
+import {
+  extractIphoneToolOutputImageCount,
+  normalizeIphoneControlToolName,
+} from "@t3tools/shared/iphoneControlOverlay";
 import { htmlRenderReferencesEqual, type HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { mcpAppReferencesEqual, type McpAppReference } from "@t3tools/shared/mcpApp";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
@@ -633,6 +637,19 @@ type MessagesTimelineRowContent =
       images: ReadonlyArray<ViewedImage>;
     }
   | {
+      /** Screenshots captured by iphone-control MCP tools in the group/turn above. */
+      kind: "iphone-screenshots";
+      id: string;
+      createdAt: string;
+      screenshots: ReadonlyArray<{
+        readonly threadId: ThreadId;
+        readonly itemId: TurnItemId;
+        readonly index: number;
+        readonly label: string;
+        readonly pending?: boolean;
+      }>;
+    }
+  | {
       kind: "turn-fold";
       deferredWorkItemIds?: ReadonlyArray<string>;
       id: string;
@@ -761,6 +778,71 @@ function viewedImagesRows(
   return images.length === 0
     ? []
     : [{ kind: "viewed-images", id: `${groupId}:viewed-images`, createdAt, images }];
+}
+
+function workEntriesIphoneScreenshots(entries: ReadonlyArray<WorkLogEntry>) {
+  const seen = new Set<string>();
+  const screenshots: Array<{
+    readonly threadId: ThreadId;
+    readonly itemId: TurnItemId;
+    readonly index: number;
+    readonly label: string;
+    readonly pending?: boolean;
+  }> = [];
+  for (const entry of entries) {
+    if (entry.toolLifecycleStatus === "failed") {
+      continue;
+    }
+    const item = entry.projectedItem?.item;
+    if (item?.type !== "dynamic_tool") continue;
+    const tool = normalizeIphoneControlToolName(item.toolName);
+    if (tool === null) continue;
+    const isPending = entry.toolLifecycleStatus === "inProgress";
+    const count = extractIphoneToolOutputImageCount(item.output);
+    const expectsShot =
+      tool === "iphone_screenshot" ||
+      (typeof item.input === "object" &&
+        item.input !== null &&
+        (item.input as Record<string, unknown>).then === "screenshot");
+    if (count <= 0 && !(isPending && expectsShot)) continue;
+    const input =
+      typeof item.input === "object" && item.input !== null
+        ? (item.input as Record<string, unknown>)
+        : null;
+    const rawLabel =
+      (typeof input?.text === "string" && input.text.trim()) ||
+      (typeof input?.app === "string" && input.app.trim()) ||
+      (typeof input?.bundle_id === "string" && input.bundle_id.trim()) ||
+      (tool === "iphone_screenshot"
+        ? m(msg("Screenshot"))
+        : tool.replace(/^iphone_/, "").replaceAll("_", " "));
+    const label = rawLabel.slice(0, 32);
+    const total = Math.max(1, count);
+    for (let index = 0; index < total; index += 1) {
+      const key = `${item.threadId}:${item.id}:${index}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      screenshots.push({
+        threadId: item.threadId,
+        itemId: item.id,
+        index,
+        label,
+        ...(isPending && count <= 0 ? { pending: true } : {}),
+      });
+    }
+  }
+  return screenshots;
+}
+
+function iphoneScreenshotsRows(
+  groupId: string,
+  createdAt: string,
+  groupedEntries: ReadonlyArray<WorkLogEntry>,
+): Array<Extract<MessagesTimelineRow, { kind: "iphone-screenshots" }>> {
+  const screenshots = workEntriesIphoneScreenshots(groupedEntries);
+  return screenshots.length === 0
+    ? []
+    : [{ kind: "iphone-screenshots", id: `${groupId}:iphone-screenshots`, createdAt, screenshots }];
 }
 
 export function resolveAssistantMessageCopyState({
@@ -2114,6 +2196,11 @@ export function deriveMessagesTimelineRows(
         activeWorkRow.createdAt,
         activeWorkRow.groupedEntries,
       ),
+      ...iphoneScreenshotsRows(
+        activeWorkRow.groupId,
+        activeWorkRow.createdAt,
+        activeWorkRow.groupedEntries,
+      ),
     );
   };
 
@@ -2156,6 +2243,19 @@ export function deriveMessagesTimelineRows(
         label: turnFold.label,
         expanded,
       });
+      if (!expanded) {
+        const foldedWorkEntries = [...turnFold.hiddenEntryIds].flatMap((entryId) => {
+          const entry = timelineEntryById.get(entryId);
+          return entry?.kind === "work" ? [entry.entry] : [];
+        });
+        nextRows.push(
+          ...iphoneScreenshotsRows(
+            `turn-fold:${turnFold.runId}`,
+            turnFold.createdAt,
+            foldedWorkEntries,
+          ),
+        );
+      }
     }
 
     // A stopped compaction's own divider already says it stopped.
@@ -2418,6 +2518,11 @@ export function deriveMessagesTimelineRows(
             timelineEntry.createdAt,
             visibleGroupedEntries,
           ),
+          ...iphoneScreenshotsRows(
+            workGroupId(timelineEntry.id),
+            timelineEntry.createdAt,
+            visibleGroupedEntries,
+          ),
         );
       }
       index = cursor - 1;
@@ -2649,7 +2754,10 @@ export function deriveMessagesTimelineRows(
       if (expanded) {
         nextRows.push(expandedWorkGroupRow(groupId, failedGroupAnchor.createdAt, groupedEntries));
       }
-      nextRows.push(...viewedImagesRows(groupId, failedGroupAnchor.createdAt, groupedEntries));
+      nextRows.push(
+        ...viewedImagesRows(groupId, failedGroupAnchor.createdAt, groupedEntries),
+        ...iphoneScreenshotsRows(groupId, failedGroupAnchor.createdAt, groupedEntries),
+      );
     } else {
       const waitingOn =
         unsettledRunId === null
@@ -3080,6 +3188,22 @@ function isRowUnchanged(a: MessagesTimelineRow, b: MessagesTimelineRow): boolean
         a.images.every(
           (image, index) =>
             image.path === bv.images[index]?.path && image.pending === bv.images[index]?.pending,
+        )
+      );
+    }
+
+    case "iphone-screenshots": {
+      const bi = b as typeof a;
+      return (
+        a.createdAt === bi.createdAt &&
+        a.screenshots.length === bi.screenshots.length &&
+        a.screenshots.every(
+          (shot, index) =>
+            shot.threadId === bi.screenshots[index]?.threadId &&
+            shot.itemId === bi.screenshots[index]?.itemId &&
+            shot.index === bi.screenshots[index]?.index &&
+            shot.label === bi.screenshots[index]?.label &&
+            shot.pending === bi.screenshots[index]?.pending,
         )
       );
     }

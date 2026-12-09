@@ -7,19 +7,33 @@ import {
   type IphoneControlSettingsPatch,
 } from "@t3tools/contracts";
 import { T, useGT } from "gt-react";
+import { CheckIcon, ChevronDownIcon } from "lucide-react";
 import { useState } from "react";
 
+import {
+  iphoneControlEndpointUrl,
+  renewIphoneControlAccess,
+  useIphoneControlAccess,
+} from "../../state/iphoneControl";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { Input } from "../ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+import { Spinner } from "../ui/spinner";
 import { Switch } from "../ui/switch";
 import { toastManager } from "../ui/toast";
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 
 const SECRET_REDACTED_MARKER = "\u2022\u2022\u2022\u2022\u2022\u2022";
+
+interface ProbeResult {
+  readonly ok: boolean;
+  readonly summary: string;
+}
 
 export function RemoteIphoneSettingsSection(props: {
   readonly environmentId: EnvironmentId;
@@ -28,6 +42,7 @@ export function RemoteIphoneSettingsSection(props: {
   readonly disabledReason?: string | undefined;
 }) {
   const gt = useGT();
+  const access = useIphoneControlAccess(props.environmentId);
   const updateSettings = useAtomCommand(serverEnvironment.updateSettings, {
     reportFailure: false,
   });
@@ -41,10 +56,64 @@ export function RemoteIphoneSettingsSection(props: {
   const [viewerUrl, setViewerUrl] = useState(saved.viewerUrl);
   const [viewerToken, setViewerToken] = useState(hasSavedToken ? SECRET_REDACTED_MARKER : "");
   const [socketPath, setSocketPath] = useState(saved.socketPath);
-  const [pollIntervalMs, setPollIntervalMs] = useState(String(saved.pollIntervalMs));
   const [saving, setSaving] = useState(false);
+  const [connectionOpen, setConnectionOpen] = useState(false);
+  const [probing, setProbing] = useState(false);
+  const [probe, setProbe] = useState<ProbeResult | null>(null);
 
-  const commitPatch = async (patch: IphoneControlSettingsPatch, notifySaved = false) => {
+  const runProbe = async () => {
+    if (!access) return;
+    setProbing(true);
+    const startedAt = performance.now();
+    try {
+      let currentAccess = access;
+      let response = await fetch(iphoneControlEndpointUrl(currentAccess, "/info", { probe: "1" }), {
+        cache: "no-store",
+        credentials: currentAccess.credentials ? "include" : "same-origin",
+      });
+      if (response.status === 401) {
+        const renewed = await renewIphoneControlAccess(props.environmentId);
+        if (renewed) {
+          currentAccess = renewed;
+          response = await fetch(iphoneControlEndpointUrl(currentAccess, "/info", { probe: "1" }), {
+            cache: "no-store",
+            credentials: currentAccess.credentials ? "include" : "same-origin",
+          });
+        }
+      }
+      if (!response.ok) {
+        setProbe({ ok: false, summary: `HTTP ${response.status}` });
+      } else {
+        const info = (await response.json()) as {
+          connected?: boolean;
+          name?: string | null;
+          iosVersion?: string | null;
+          deviceVideo?: boolean;
+          video?: boolean;
+          warning?: string | null;
+        };
+        const elapsedMs = Math.max(1, Math.round(performance.now() - startedAt));
+        if (info.connected) {
+          const codec = info.deviceVideo ? "HEVC" : info.video ? "H.264" : "MJPEG";
+          const deviceLabel = info.name ?? "iPhone";
+          setProbe({
+            ok: true,
+            summary: gt`${{ device: deviceLabel }} · ${{ codec }} · ${{ ms: elapsedMs }} ms`,
+          });
+        } else {
+          setProbe({
+            ok: false,
+            summary: info.warning ?? gt`No iPhone connected`,
+          });
+        }
+      }
+    } catch {
+      setProbe({ ok: false, summary: gt`Could not reach iphone-control` });
+    }
+    setProbing(false);
+  };
+
+  const commitPatch = async (patch: IphoneControlSettingsPatch, showSavedToast = false) => {
     setSaving(true);
     const result = await updateSettings({
       environmentId: props.environmentId,
@@ -57,38 +126,51 @@ export function RemoteIphoneSettingsSection(props: {
         title: gt`Couldn't save Remote iPhone settings`,
         description: formatEnvironmentQueryError(result.cause),
       });
-    } else if (notifySaved) {
+      return;
+    }
+    if (showSavedToast) {
       toastManager.add({
         type: "success",
         title: gt`Remote iPhone settings saved`,
       });
     }
+    if (patch.enabled !== false) {
+      void runProbe();
+    }
   };
 
-  const saveFields = () => {
-    const parsedPoll = Number.parseInt(pollIntervalMs, 10);
-    const clampedPoll = Number.isFinite(parsedPoll)
-      ? Math.min(2000, Math.max(50, parsedPoll))
-      : saved.pollIntervalMs;
-    setPollIntervalMs(String(clampedPoll));
-    void commitPatch(
-      {
-        binaryPath: binaryPath.trim(),
-        deviceAddress: deviceAddress.trim(),
-        viewerUrl: viewerUrl.trim(),
-        viewerToken: viewerToken.trim(),
-        socketPath: socketPath.trim(),
-        pollIntervalMs: clampedPoll,
-      },
-      true,
-    );
+  const saveFieldIfChanged = (key: keyof IphoneControlSettingsPatch, rawValue: string) => {
+    const trimmed = rawValue.trim();
+    if (key === "viewerToken") {
+      if (trimmed === SECRET_REDACTED_MARKER) return;
+      void commitPatch({ viewerToken: trimmed }, true);
+      return;
+    }
+    if (saved[key] === trimmed) return;
+    void commitPatch({ [key]: trimmed } as IphoneControlSettingsPatch, true);
   };
+
+  const onInputKeyDown =
+    (key: keyof IphoneControlSettingsPatch, value: string) =>
+    (event: React.KeyboardEvent<HTMLInputElement>) => {
+      if (event.key === "Enter") {
+        event.currentTarget.blur();
+        saveFieldIfChanged(key, value);
+      }
+    };
+
+  const connectionSummary =
+    saved.connectionMode === "remote"
+      ? saved.viewerUrl.trim()
+        ? `${gt`Remote viewer`} · ${saved.viewerUrl.trim()}`
+        : gt`Remote viewer`
+      : gt`Automatic · Local daemon`;
 
   return (
     <SettingsSection
       id="remote-iphone"
       title={gt`Remote iPhone`}
-      description={gt`Built-in opt-in iphone-control MCP server and live screen panel for real iOS devices over USB or Wi-Fi.`}
+      description={gt`Stream a real iPhone beside your threads and let agents use it.`}
     >
       {props.disabledReason ? (
         <p className="px-4 py-2 text-xs text-muted-foreground first:rounded-t-xl">
@@ -99,220 +181,275 @@ export function RemoteIphoneSettingsSection(props: {
       <SettingsRow
         title={<T>Enable Remote iPhone</T>}
         description={
-          <T>
-            Auto-configure the iphone-control MCP server for agent threads and enable the live
-            Remote iPhone screen bridge.
-          </T>
+          probe ? (
+            <span
+              className={cn(
+                "inline-flex items-center gap-1.5",
+                probe.ok ? "text-success" : "text-muted-foreground",
+              )}
+            >
+              {probe.ok ? <CheckIcon className="size-3.5 shrink-0" aria-hidden /> : null}
+              <span>{probe.summary}</span>
+            </span>
+          ) : (
+            <T>Expose your iPhone to agent threads and stream it in the Remote iPhone panel.</T>
+          )
         }
         control={
-          <Switch
-            checked={saved.enabled}
-            disabled={!props.canEdit || saving}
-            onCheckedChange={(checked) => {
-              void commitPatch({ enabled: Boolean(checked) });
-            }}
-            aria-label={gt`Enable Remote iPhone`}
-          />
+          <div className="flex items-center gap-2">
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={probing || !access}
+              onClick={() => void runProbe()}
+            >
+              {probing ? <Spinner size="xs" /> : <T>Test</T>}
+            </Button>
+            <Switch
+              checked={saved.enabled}
+              disabled={!props.canEdit || saving}
+              onCheckedChange={(checked) => {
+                void commitPatch({ enabled: Boolean(checked) });
+              }}
+              aria-label={gt`Enable Remote iPhone`}
+            />
+          </div>
         }
       />
 
-      <SettingsRow
-        title={<T>Connection mode</T>}
-        description={
-          <T>
-            Local connects to the daemon Unix socket on this machine; Remote bridges through an
-            iphone-control viewer URL.
-          </T>
-        }
-        control={
-          <Select
-            value={saved.connectionMode}
-            disabled={!props.canEdit || saving}
-            onValueChange={(value) => {
-              if (value === "local" || value === "remote") {
-                void commitPatch({ connectionMode: value satisfies IphoneControlConnectionMode });
+      {saved.enabled ? (
+        <>
+          <SettingsRow
+            title={<T>Developer MCP tools</T>}
+            description={
+              <T>
+                Let agents read app logs and crash reports, install or remove apps, and use Web
+                Inspector.
+              </T>
+            }
+            control={
+              <Switch
+                checked={saved.devTools}
+                disabled={!props.canEdit || saving}
+                onCheckedChange={(checked) => {
+                  void commitPatch({ devTools: Boolean(checked) });
+                }}
+                aria-label={gt`Enable developer MCP tools`}
+              />
+            }
+          />
+
+          <Collapsible open={connectionOpen} onOpenChange={setConnectionOpen}>
+            <CollapsibleTrigger
+              render={
+                <button
+                  type="button"
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/30"
+                >
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium text-foreground">
+                      <T>Connection</T>
+                    </div>
+                    <div className="truncate text-xs text-muted-foreground">
+                      {connectionSummary}
+                    </div>
+                  </div>
+                  <ChevronDownIcon
+                    className={cn(
+                      "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
+                      connectionOpen && "rotate-180",
+                    )}
+                    aria-hidden
+                  />
+                </button>
               }
-            }}
-          >
-            <SelectTrigger size="sm" className="w-full sm:w-64" aria-label={gt`Connection mode`}>
-              <SelectValue>
-                {saved.connectionMode === "remote" ? gt`Remote viewer` : gt`Local daemon`}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectPopup>
-              <SelectItem value="local">
-                <T>Local daemon</T>
-              </SelectItem>
-              <SelectItem value="remote">
-                <T>Remote viewer</T>
-              </SelectItem>
-            </SelectPopup>
-          </Select>
-        }
-      />
+            />
+            <CollapsiblePanel>
+              <div className="divide-y divide-border/60 border-t border-border/60">
+                <SettingsRow
+                  title={<T>Connection mode</T>}
+                  description={
+                    <T>
+                      Local daemon connects on this computer; Remote viewer streams from another
+                      host.
+                    </T>
+                  }
+                  control={
+                    <Select
+                      value={saved.connectionMode}
+                      disabled={!props.canEdit || saving}
+                      onValueChange={(value) => {
+                        if (value === "local" || value === "remote") {
+                          void commitPatch({
+                            connectionMode: value satisfies IphoneControlConnectionMode,
+                          });
+                        }
+                      }}
+                    >
+                      <SelectTrigger
+                        size="sm"
+                        className="w-full sm:w-64"
+                        aria-label={gt`Connection mode`}
+                      >
+                        <SelectValue>
+                          {saved.connectionMode === "remote" ? gt`Remote viewer` : gt`Local daemon`}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup>
+                        <SelectItem value="local">
+                          <T>Local daemon</T>
+                        </SelectItem>
+                        <SelectItem value="remote">
+                          <T>Remote viewer</T>
+                        </SelectItem>
+                      </SelectPopup>
+                    </Select>
+                  }
+                />
 
-      <SettingsRow
-        title={<T>Binary path</T>}
-        description={
-          <T>Path to the iphone-control executable. Leave blank to resolve from PATH.</T>
-        }
-        control={
-          <Input
-            size="sm"
-            className="w-full sm:w-64"
-            value={binaryPath}
-            disabled={!props.canEdit || saving}
-            placeholder="iphone-control"
-            onChange={(event) => setBinaryPath(event.target.value)}
-            aria-label={gt`iphone-control binary path`}
-          />
-        }
-      />
+                {saved.connectionMode === "remote" ? (
+                  <>
+                    <SettingsRow
+                      title={<T>Viewer URL</T>}
+                      description={
+                        <T>
+                          Address of iphone-control viewer (for example, http://127.0.0.1:8200).
+                        </T>
+                      }
+                      control={
+                        <Input
+                          size="sm"
+                          className="w-full sm:w-64"
+                          value={viewerUrl}
+                          disabled={!props.canEdit || saving}
+                          placeholder="http://127.0.0.1:8200"
+                          onChange={(event) => setViewerUrl(event.target.value)}
+                          onBlur={() => saveFieldIfChanged("viewerUrl", viewerUrl)}
+                          onKeyDown={onInputKeyDown("viewerUrl", viewerUrl)}
+                          aria-label={gt`iphone-control viewer URL`}
+                        />
+                      }
+                    />
 
-      <SettingsRow
-        title={<T>Device address or UDID</T>}
-        description={
-          <T>
-            Optional placeholder or UDID when multiple devices are connected (for example,
-            &lt;iphone-ip&gt; or device UDID).
-          </T>
-        }
-        control={
-          <Input
-            size="sm"
-            className="w-full sm:w-64"
-            value={deviceAddress}
-            disabled={!props.canEdit || saving}
-            placeholder="<iphone-ip>"
-            onChange={(event) => setDeviceAddress(event.target.value)}
-            aria-label={gt`iPhone device address or UDID`}
-          />
-        }
-      />
+                    <SettingsRow
+                      title={<T>Viewer token</T>}
+                      description={
+                        <T>
+                          Token from iphone-control viewer token. Stored in the server secret store.
+                        </T>
+                      }
+                      control={
+                        <Input
+                          size="sm"
+                          className="w-full sm:w-64"
+                          type="password"
+                          value={viewerToken}
+                          disabled={!props.canEdit || saving}
+                          placeholder={gt`Optional bearer token`}
+                          onChange={(event) => setViewerToken(event.target.value)}
+                          onBlur={() => saveFieldIfChanged("viewerToken", viewerToken)}
+                          onKeyDown={onInputKeyDown("viewerToken", viewerToken)}
+                          aria-label={gt`iphone-control viewer token`}
+                        />
+                      }
+                    />
+                  </>
+                ) : (
+                  <>
+                    <SettingsRow
+                      title={<T>Daemon socket path</T>}
+                      description={<T>Leave blank to auto-detect ctl.sock on this computer.</T>}
+                      control={
+                        <Input
+                          size="sm"
+                          className="w-full sm:w-64"
+                          value={socketPath}
+                          disabled={!props.canEdit || saving}
+                          placeholder="ctl.sock"
+                          onChange={(event) => setSocketPath(event.target.value)}
+                          onBlur={() => saveFieldIfChanged("socketPath", socketPath)}
+                          onKeyDown={onInputKeyDown("socketPath", socketPath)}
+                          aria-label={gt`Daemon socket path`}
+                        />
+                      }
+                    />
 
-      <SettingsRow
-        title={<T>Viewer URL</T>}
-        description={
-          <T>
-            Optional local or remote iphone-control viewer address for H.264 transcoding or remote
-            Wi-Fi streaming (for example, http://127.0.0.1:8200).
-          </T>
-        }
-        control={
-          <Input
-            size="sm"
-            className="w-full sm:w-64"
-            value={viewerUrl}
-            disabled={!props.canEdit || saving}
-            placeholder="http://127.0.0.1:8200"
-            onChange={(event) => setViewerUrl(event.target.value)}
-            aria-label={gt`iphone-control viewer URL`}
-          />
-        }
-      />
+                    <SettingsRow
+                      title={<T>Device address or UDID</T>}
+                      description={
+                        <T>
+                          Optional UDID or placeholder (&lt;iphone-ip&gt;) for multiple devices.
+                        </T>
+                      }
+                      control={
+                        <Input
+                          size="sm"
+                          className="w-full sm:w-64"
+                          value={deviceAddress}
+                          disabled={!props.canEdit || saving}
+                          placeholder="<iphone-ip>"
+                          onChange={(event) => setDeviceAddress(event.target.value)}
+                          onBlur={() => saveFieldIfChanged("deviceAddress", deviceAddress)}
+                          onKeyDown={onInputKeyDown("deviceAddress", deviceAddress)}
+                          aria-label={gt`iPhone device address or UDID`}
+                        />
+                      }
+                    />
+                  </>
+                )}
 
-      <SettingsRow
-        title={<T>Viewer token</T>}
-        description={
-          <T>
-            Login token printed by iphone-control viewer token. Stored in the server secret store
-            and redacted from clients.
-          </T>
-        }
-        control={
-          <Input
-            size="sm"
-            className="w-full sm:w-64"
-            type="password"
-            value={viewerToken}
-            disabled={!props.canEdit || saving}
-            placeholder={gt`Optional bearer token`}
-            onChange={(event) => setViewerToken(event.target.value)}
-            aria-label={gt`iphone-control viewer token`}
-          />
-        }
-      />
+                <SettingsRow
+                  title={<T>Binary path</T>}
+                  description={<T>Leave blank to resolve iphone-control from PATH.</T>}
+                  control={
+                    <Input
+                      size="sm"
+                      className="w-full sm:w-64"
+                      value={binaryPath}
+                      disabled={!props.canEdit || saving}
+                      placeholder="iphone-control"
+                      onChange={(event) => setBinaryPath(event.target.value)}
+                      onBlur={() => saveFieldIfChanged("binaryPath", binaryPath)}
+                      onKeyDown={onInputKeyDown("binaryPath", binaryPath)}
+                      aria-label={gt`iphone-control binary path`}
+                    />
+                  }
+                />
 
-      <SettingsRow
-        title={<T>Daemon socket path</T>}
-        description={
-          <T>
-            Optional ctl.sock override in local mode. Leave blank to auto-detect XDG runtime or
-            ~/.local/share/iphone-control/ctl.sock.
-          </T>
-        }
-        control={
-          <Input
-            size="sm"
-            className="w-full sm:w-64"
-            value={socketPath}
-            disabled={!props.canEdit || saving}
-            placeholder="ctl.sock"
-            onChange={(event) => setSocketPath(event.target.value)}
-            aria-label={gt`Daemon socket path`}
-          />
-        }
-      />
-
-      <SettingsRow
-        title={<T>Screenshot poll fallback (ms)</T>}
-        description={
-          <T>
-            Target interval between server-side screenshot captures when hardware video streaming is
-            unavailable (50–2000 ms).
-          </T>
-        }
-        control={
-          <Input
-            size="sm"
-            className="w-full sm:w-64"
-            type="number"
-            min={50}
-            max={2000}
-            value={pollIntervalMs}
-            disabled={!props.canEdit || saving}
-            onChange={(event) => setPollIntervalMs(event.target.value)}
-            aria-label={gt`Screenshot poll interval in milliseconds`}
-          />
-        }
-      />
-
-      <SettingsRow
-        title={<T>Enable developer MCP tools</T>}
-        description={
-          <T>
-            Sets IPHONE_CONTROL_DEV_TOOLS=1 to expose app logs, crash reports, app install/remove,
-            and Web Inspector tools.
-          </T>
-        }
-        control={
-          <Switch
-            checked={saved.devTools}
-            disabled={!props.canEdit || saving}
-            onCheckedChange={(checked) => {
-              void commitPatch({ devTools: Boolean(checked) });
-            }}
-            aria-label={gt`Enable developer MCP tools`}
-          />
-        }
-      />
-
-      <SettingsRow
-        title={<T>Apply connection settings</T>}
-        description={
-          <T>Saves binary path, viewer address, token, socket path, and poll interval.</T>
-        }
-        control={
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!props.canEdit || saving}
-            onClick={saveFields}
-          >
-            <T>Save</T>
-          </Button>
-        }
-      />
+                <SettingsRow
+                  title={<T>Fallback poll interval</T>}
+                  description={<T>Used only when live video streaming is unavailable.</T>}
+                  control={
+                    <Select
+                      value={String(saved.pollIntervalMs)}
+                      disabled={!props.canEdit || saving}
+                      onValueChange={(value) => {
+                        const ms = Number.parseInt(value ?? "", 10);
+                        if (Number.isFinite(ms)) {
+                          void commitPatch({ pollIntervalMs: ms }, true);
+                        }
+                      }}
+                    >
+                      <SelectTrigger
+                        size="sm"
+                        className="w-full sm:w-64"
+                        aria-label={gt`Fallback poll interval`}
+                      >
+                        <SelectValue>{`${saved.pollIntervalMs} ms`}</SelectValue>
+                      </SelectTrigger>
+                      <SelectPopup>
+                        <SelectItem value="250">{gt`${{ ms: 250 }} ms`}</SelectItem>
+                        <SelectItem value="500">{gt`${{ ms: 500 }} ms`}</SelectItem>
+                        <SelectItem value="1000">{gt`${{ ms: 1000 }} ms`}</SelectItem>
+                      </SelectPopup>
+                    </Select>
+                  }
+                />
+              </div>
+            </CollapsiblePanel>
+          </Collapsible>
+        </>
+      ) : null}
     </SettingsSection>
   );
 }

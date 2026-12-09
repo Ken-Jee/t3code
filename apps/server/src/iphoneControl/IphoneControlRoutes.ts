@@ -341,7 +341,8 @@ const handleRequest = Effect.fn("IphoneControl.handleRequest")(function* () {
     viewerBase !== null && (config.connectionMode === "remote" || viewerBase.length > 0);
 
   if (subPath === "/info") {
-    if (!config.enabled) {
+    const probe = url.value.searchParams.get("probe") === "1";
+    if (!config.enabled && !probe) {
       return jsonResponse({
         enabled: false,
         transport: "unconfigured",
@@ -357,7 +358,7 @@ const handleRequest = Effect.fn("IphoneControl.handleRequest")(function* () {
         video: false,
         mjpeg: false,
         pollIntervalMs: config.pollIntervalMs,
-        warning: "Remote iPhone is off. Enable it in Settings → Devices.",
+        warning: "Remote iPhone is off. Enable it to connect.",
       } satisfies IphoneControlDeviceInfo);
     }
     const info = useViewer

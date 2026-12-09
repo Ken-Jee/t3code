@@ -397,6 +397,60 @@ export function ViewedImagesTimelineRow({
   );
 }
 
+export function IphoneScreenshotsTimelineRow({
+  row,
+}: {
+  row: Extract<TimelineRow, { kind: "iphone-screenshots" }>;
+}) {
+  const { threadRef, workspaceRoot, onImageExpand } = use(TimelineRowCtx);
+  if (!threadRef || row.screenshots.length === 0) return null;
+  return (
+    <div
+      className="flex flex-nowrap items-start gap-2.5 overflow-x-auto px-0.5 py-1 [scrollbar-width:none]"
+      data-iphone-screenshot-strip
+    >
+      {row.screenshots.map((shot) => (
+        <div
+          key={`${shot.threadId}:${shot.itemId}:${shot.index}`}
+          className="flex w-22 shrink-0 flex-col items-center gap-1 transition duration-200 starting:scale-95 starting:opacity-0"
+        >
+          <div
+            className="w-full rounded-2xl p-0.5 shadow-md"
+            style={{
+              background:
+                "linear-gradient(145deg, #767982 0%, #34363c 20%, #1d1e22 55%, #34363c 85%, #6e7179 100%)",
+              boxShadow:
+                "inset 0 0 0 0.5px rgb(255 255 255 / 0.22), 0 8px 20px -10px rgb(0 0 0 / 0.65)",
+            }}
+          >
+            <div className="overflow-hidden rounded-2xl bg-black p-0.5">
+              <div className="overflow-hidden rounded-xl bg-black">
+                <ChatMarkdownAssetImage
+                  environmentId={threadRef.environmentId}
+                  resource={{
+                    _tag: "tool-output-image",
+                    threadId: shot.threadId,
+                    itemId: shot.itemId,
+                    index: shot.index,
+                  }}
+                  pending={shot.pending}
+                  alt={shot.label}
+                  workspaceRoot={workspaceRoot}
+                  maxHeightRem={11.5}
+                  onImageExpand={onImageExpand}
+                />
+              </div>
+            </div>
+          </div>
+          <span className="max-w-full truncate px-0.5 text-2xs text-muted-foreground">
+            {shot.label}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function WorkEntryLogRow(props: WorkEntryRowProps) {
   const { workEntry, workspaceRoot, displayLabel, groupAnchorKey } = props;
   const ctx = use(TimelineRowCtx);
