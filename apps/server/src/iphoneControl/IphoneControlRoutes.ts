@@ -78,7 +78,7 @@ const resolveDaemonSocketPath = Effect.fn("IphoneControl.resolveDaemonSocketPath
   const explicit = config.socketPath.trim();
   if (explicit.length > 0) return explicit;
   const env = yield* HostProcess.Environment;
-  const envSocket = env.IPHONE_CONTROL_SOCKET?.trim();
+  const envSocket = env.ICTL_SOCKET?.trim() || env.IPHONE_CONTROL_SOCKET?.trim();
   if (envSocket) return envSocket;
 
   const fs = yield* FileSystem.FileSystem;
@@ -168,6 +168,14 @@ const proxyViewerHttp = Effect.fn("IphoneControl.proxyViewerHttp")(function* (
   if (!HttpMethod.isHttpMethod(method)) {
     return HttpServerResponse.text("Method Not Allowed", { status: 405 });
   }
+  const isBodyless = method === "GET" || method === "HEAD";
+  const bufferedBody = isBodyless
+    ? null
+    : yield* request.arrayBuffer.pipe(
+        Effect.map((buf) => new Uint8Array(buf)),
+        Effect.orElseSucceed(() => new Uint8Array(0)),
+      );
+  // Buffer small POSTs (such as `/api/video/ack`) so Content-Length is sent; iphone-control viewer rejects chunked POST with 411.
   const upstreamRequest = HttpClientRequest.make(method)(upstreamUrl).pipe(
     HttpClientRequest.setHeaders({
       ...viewerAuthHeaders(config),
@@ -176,11 +184,12 @@ const proxyViewerHttp = Effect.fn("IphoneControl.proxyViewerHttp")(function* (
         ? { "content-type": request.headers["content-type"] }
         : {}),
     }),
-    method === "GET" || method === "HEAD"
+    bufferedBody === null
       ? (self) => self
-      : HttpClientRequest.bodyStream(request.stream, {
-          contentType: request.headers["content-type"],
-        }),
+      : HttpClientRequest.bodyUint8Array(
+          bufferedBody,
+          request.headers["content-type"] ?? "application/json",
+        ),
   );
 
   const response = yield* httpClient

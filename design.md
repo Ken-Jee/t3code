@@ -10,7 +10,7 @@ Let any T3 Code thread drive a real iPhone via [`iphone-control`](https://github
 
 - **Contract (`packages/contracts/src/settings.ts`)**: Adds an opt-in `iphoneControl` block to `ServerSettings` (disabled by default; nothing hardcoded):
   - `enabled` (boolean), `binaryPath` (defaults at runtime to `iphone-control` on `$PATH`), `connectionMode` (`local` daemon Unix socket vs `remote` viewer URL), `deviceAddress` (placeholder `<iphone-ip>` / UDID hint), `viewerUrl`, `viewerToken` (stored via `SettingsSecretValue` and redacted on the wire), `socketPath` (optional Unix socket override), `pollIntervalMs`, and `devTools` (`IPHONE_CONTROL_DEV_TOOLS=1`).
-- **Provider Injection (`apps/server/src/mcp/resolveAgentTools.ts`)**: When `iphoneControl.enabled` is true, automatically injects the `iphone-control` stdio MCP server (`<binaryPath> mcp`, or `<binaryPath> mcp --url <viewerUrl>` in remote mode with `IPHONE_CONTROL_VIEWER_TOKEN` in env, plus optional `IPHONE_CONTROL_SOCKET` / `IPHONE_UDID` / `IPHONE_CONTROL_DEV_TOOLS`) into every provider session unless the user already defined an explicit `iphone-control` MCP server override.
+- **Provider Injection (`apps/server/src/mcp/resolveAgentTools.ts`)**: When `iphoneControl.enabled` is true, automatically injects the `iphone-control` stdio MCP server (`<binaryPath> mcp`, or `<binaryPath> mcp --url <viewerUrl>` in remote mode with `IPHONE_CONTROL_VIEWER_TOKEN` in env, plus optional `ICTL_SOCKET` / `IPHONE_UDID` / `IPHONE_CONTROL_DEV_TOOLS`) into every provider session unless the user already defined an explicit `iphone-control` MCP server override.
 - **Settings UI (`apps/web/src/components/settings/IntegrationsSettings.tsx`, `RemoteIphoneSettingsSection.tsx`)**: Adds a **Remote iPhone** card inside **Settings → Devices** (always visible and indexed in Settings search) with the opt-in toggle and user-editable paths/addresses.
 
 ### 2. Live Screen Streaming (Server Bridge → Web UI)
@@ -27,15 +27,15 @@ T3 Server exposes authenticated routes under `/api/iphone-control/*` (`apps/serv
 ### 3. "Remote iPhone" Side Panel & Gesture Overlays
 
 - **Panel (`apps/web/src/components/iphone/RemoteIphonePanel.tsx`)**: Registered as right-panel surface `remote-iphone` (`RightPanelTabs`, `RightPanelSurfaceContent`, shortcut `I`). Automatically negotiates `HEVC → H.264 → MJPEG/Poll → Thread Tool Snapshots`, shows live measured FPS and transport badge, and offers an explicit **Simulated Preview** mode for local UI demos without a physical device.
-- **Tap/Swipe Overlay (`packages/shared/src/iphoneControlOverlay.ts`)**: Pure parser derived directly from the thread's existing `dynamic_tool` turn items (no new orchestration plumbing):
+- **Tap/Swipe Overlay (`packages/shared/src/iphoneControlOverlay.ts`)**: Pure parser derived directly from the thread's existing `dynamic_tool` turn items (with `compactIphoneControlWireOutput` in `WireProjection.ts` preserving compact element bounds/geometry/delivery fields while stripping large base64 images on the wire):
   - Matches all provider tool-name prefixes (`iphone_*`, `mcp__iphone-control__iphone_*`, `iphone-control.iphone_*`).
-  - Renders finite pulse dots (`iphone_tap`), element highlight boxes + dots (`iphone_tap_element`, parsing `@(x,y) WxH` from daemon output), hold rings (`iphone_long_press`), SVG trail + arrows (`iphone_swipe`), expanded `iphone_batch` steps, and extracts `iphone_screenshot` geometry/fallback frames.
+  - Renders finite pulse dots (`iphone_tap`), element highlight boxes + dots (`iphone_tap_element`, parsing both `@(x,y) WxH` text and `structuredContent.elements` bounds from `iphone-control v0.4.1`), hold rings (`iphone_long_press`), SVG trail + arrows (`iphone_swipe`), expanded `iphone_batch` steps, and extracts `iphone_screenshot` geometry/fallback frames.
 
 ## Expected & Measured Frame Rate
 
-- **Real device (from upstream `iphone-control` code/docs — NOT measured on hardware in this task)**:
-  - **iOS 27+ Native HEVC (`ScreenStream`)**: ~60 fps hardware-encoded on the iPhone (zero host encoding).
-  - **Viewer H.264 fallback**: ~30–60 fps host ffmpeg transcode when browser lacks HEVC decode.
+- **Real device (tested over Wi-Fi against `iphone-control v0.4.1` on an iOS 27 device)**:
+  - **Viewer H.264 fallback (`x264`, Linux Chromium WebCodecs)**: measured **~32–73 fps** live during active scrolling/transitions over Wi-Fi (drops to ~0 fps on static screens because CoreDevice only emits frames on screen change), with `POST /api/iphone-control/ack` returning `200 OK` every 100 ms.
+  - **iOS 27+ Native HEVC (`ScreenStream`)**: advertised by `iphone-control` (`device_video: true`, ~60 fps hardware-encoded on the iPhone, zero host encoding); not measured natively in Linux Chromium because the local Chromium build lacked HEVC WebCodecs decode and automatically negotiated H.264.
   - **Screenshot polling fallback (`op: "screenshot"`)**: CoreDevice `capturescreenshot` on iOS 27 only supports lossless PNG (re-encoded to JPEG by the daemon); upstream itself moved screen-settle checks off PNG polling onto the 60 fps HEVC feed because single-shot PNG capture is typically ~1–4 fps over Wi-Fi.
 - **Mock Unix socket harness (`pnpm run benchmark:iphone-stream` / `apps/server/scripts/benchmark-iphone-stream.ts` — NOT real iPhone hardware)**:
   - **HEVC `ScreenStream` (uncapped, 24 KB/frame)**: 300 frames in 31.4 ms → **9,556.3 fps** (224.0 MB/s) — confirms T3's 5-byte Unix-socket framing bridge adds negligible overhead.

@@ -11851,18 +11851,7 @@
   "ee8d7a3bc54475a7": "Enable Remote iPhone in Settings → Devices and run the iphone-control daemon or viewer to stream your iPhone live here.",
   "0d77317043269532": "Open Settings",
   "ccabd2c6fec07c2d": "Try Simulated Preview",
-  "e70aa8f6fc71c571": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "×",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " pt · Waiting for agent gestures"
-  ],
+  "fa06a0f64120529c": "Waiting for agent gestures",
   "773957dd3bebf9fc": "Demo tap",
   "acf4f973f800e499": "Demo swipe",
   "56a476a23358d026": [
@@ -17415,9 +17404,12 @@
   "172bd168010e1783": "没有匹配的语音模型。",
   "15cf1e5f6faf65ee": "没有匹配的声音。",
   "2fb82d00c4333a94": "Couldn't save Remote iPhone settings",
+  "63d0180dd5414f9a": "Remote iPhone settings saved",
   "3c1c8e6ae9868865": "Built-in opt-in iphone-control MCP server and live screen panel for real iOS devices over USB or Wi-Fi.",
   "16bd100eda12b467": "Enable Remote iPhone",
   "cd72b6d8da83827e": "Connection mode",
+  "a0c5d3bada072321": "Remote viewer",
+  "2e7f895cd8ebb13d": "Local daemon",
   "62155b725771c517": "iphone-control binary path",
   "8b92418b93dd7852": "iPhone device address or UDID",
   "0d5a5e8e70a066de": "iphone-control viewer URL",

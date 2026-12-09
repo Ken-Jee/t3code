@@ -112,7 +112,7 @@ describe("listAgentTools", () => {
         command: "/usr/local/bin/iphone-control",
         args: ["mcp"],
         env: [
-          { name: "IPHONE_CONTROL_SOCKET", value: "/tmp/ctl.sock", sensitive: false },
+          { name: "ICTL_SOCKET", value: "/tmp/ctl.sock", sensitive: false },
           { name: "IPHONE_CONTROL_DEV_TOOLS", value: "1", sensitive: false },
         ],
       },

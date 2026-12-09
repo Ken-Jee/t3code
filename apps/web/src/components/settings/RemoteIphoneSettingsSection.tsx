@@ -44,7 +44,7 @@ export function RemoteIphoneSettingsSection(props: {
   const [pollIntervalMs, setPollIntervalMs] = useState(String(saved.pollIntervalMs));
   const [saving, setSaving] = useState(false);
 
-  const commitPatch = async (patch: IphoneControlSettingsPatch) => {
+  const commitPatch = async (patch: IphoneControlSettingsPatch, notifySaved = false) => {
     setSaving(true);
     const result = await updateSettings({
       environmentId: props.environmentId,
@@ -57,6 +57,11 @@ export function RemoteIphoneSettingsSection(props: {
         title: gt`Couldn't save Remote iPhone settings`,
         description: formatEnvironmentQueryError(result.cause),
       });
+    } else if (notifySaved) {
+      toastManager.add({
+        type: "success",
+        title: gt`Remote iPhone settings saved`,
+      });
     }
   };
 
@@ -66,14 +71,17 @@ export function RemoteIphoneSettingsSection(props: {
       ? Math.min(2000, Math.max(50, parsedPoll))
       : saved.pollIntervalMs;
     setPollIntervalMs(String(clampedPoll));
-    void commitPatch({
-      binaryPath: binaryPath.trim(),
-      deviceAddress: deviceAddress.trim(),
-      viewerUrl: viewerUrl.trim(),
-      viewerToken: viewerToken.trim(),
-      socketPath: socketPath.trim(),
-      pollIntervalMs: clampedPoll,
-    });
+    void commitPatch(
+      {
+        binaryPath: binaryPath.trim(),
+        deviceAddress: deviceAddress.trim(),
+        viewerUrl: viewerUrl.trim(),
+        viewerToken: viewerToken.trim(),
+        socketPath: socketPath.trim(),
+        pollIntervalMs: clampedPoll,
+      },
+      true,
+    );
   };
 
   return (
@@ -126,8 +134,10 @@ export function RemoteIphoneSettingsSection(props: {
               }
             }}
           >
-            <SelectTrigger size="sm" aria-label={gt`Connection mode`}>
-              <SelectValue />
+            <SelectTrigger size="sm" className="w-full sm:w-64" aria-label={gt`Connection mode`}>
+              <SelectValue>
+                {saved.connectionMode === "remote" ? gt`Remote viewer` : gt`Local daemon`}
+              </SelectValue>
             </SelectTrigger>
             <SelectPopup>
               <SelectItem value="local">
@@ -149,6 +159,7 @@ export function RemoteIphoneSettingsSection(props: {
         control={
           <Input
             size="sm"
+            className="w-full sm:w-64"
             value={binaryPath}
             disabled={!props.canEdit || saving}
             placeholder="iphone-control"
@@ -169,6 +180,7 @@ export function RemoteIphoneSettingsSection(props: {
         control={
           <Input
             size="sm"
+            className="w-full sm:w-64"
             value={deviceAddress}
             disabled={!props.canEdit || saving}
             placeholder="<iphone-ip>"
@@ -189,6 +201,7 @@ export function RemoteIphoneSettingsSection(props: {
         control={
           <Input
             size="sm"
+            className="w-full sm:w-64"
             value={viewerUrl}
             disabled={!props.canEdit || saving}
             placeholder="http://127.0.0.1:8200"
@@ -209,6 +222,7 @@ export function RemoteIphoneSettingsSection(props: {
         control={
           <Input
             size="sm"
+            className="w-full sm:w-64"
             type="password"
             value={viewerToken}
             disabled={!props.canEdit || saving}
@@ -230,6 +244,7 @@ export function RemoteIphoneSettingsSection(props: {
         control={
           <Input
             size="sm"
+            className="w-full sm:w-64"
             value={socketPath}
             disabled={!props.canEdit || saving}
             placeholder="ctl.sock"
@@ -250,6 +265,7 @@ export function RemoteIphoneSettingsSection(props: {
         control={
           <Input
             size="sm"
+            className="w-full sm:w-64"
             type="number"
             min={50}
             max={2000}

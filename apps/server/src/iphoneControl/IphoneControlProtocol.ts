@@ -105,15 +105,23 @@ export function parseViewerInfoPayload(
   const dstatus = asRecord(record?.dstatus);
   const display = asRecord(record?.display);
   const udid = asString(record?.udid) ?? asString(dstatus?.udid);
-  const name = asString(record?.name) ?? asString(dstatus?.device_name);
+  const name =
+    asString(record?.name) ??
+    asString(record?.model_name) ??
+    asString(record?.device) ??
+    asString(dstatus?.device_name);
   const iosVersion = asString(record?.version) ?? asString(dstatus?.ios_version);
   const width = asFiniteNumber(record?.width) ?? asFiniteNumber(display?.width);
   const height = asFiniteNumber(record?.height) ?? asFiniteNumber(display?.height);
   const rotation = asFiniteNumber(display?.rotation) ?? 0;
-  const route = asString(dstatus?.route);
-  const warning = asString(record?.warning);
   const deviceVideo = record?.device_video === true;
-  const video = record?.video === true;
+  // iphone-control viewer returns the active encoder name (e.g. "x264") or true when H.264 video is enabled.
+  const video = record?.video === true || asString(record?.video) !== null;
+  const route = asString(dstatus?.route) ?? (deviceVideo ? "native" : null);
+  const warning =
+    asString(record?.warning) ??
+    asString(record?.connection_issue) ??
+    asString(record?.state_reason);
   const mjpeg = udid !== null && route !== "native";
   return {
     enabled: options.enabled,

@@ -269,7 +269,7 @@ function findStructuredScreenshot(value: unknown, depth = 0): Record<string, unk
   ) {
     return record;
   }
-  for (const key of ["structuredContent", "structured_content", "result", "data"]) {
+  for (const key of ["structuredContent", "structured_content", "screenshot", "result", "data"]) {
     if (key in record) {
       const found = findStructuredScreenshot(record[key], depth + 1);
       if (found) return found;
@@ -375,6 +375,203 @@ export function extractMcpScreenshot(
   };
 }
 
+interface StructuredUiElement {
+  readonly label?: string | undefined;
+  readonly id?: string | undefined;
+  readonly type?: string | undefined;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+function parseElementsArray(raw: unknown): ReadonlyArray<StructuredUiElement> {
+  if (!Array.isArray(raw)) return [];
+  const out: StructuredUiElement[] = [];
+  for (const entry of raw) {
+    const rec = asRecord(entry);
+    if (!rec) continue;
+    const x = finiteNumber(rec.x);
+    const y = finiteNumber(rec.y);
+    const width = finiteNumber(rec.width);
+    const height = finiteNumber(rec.height);
+    if (x === undefined || y === undefined || width === undefined || height === undefined) {
+      continue;
+    }
+    out.push({
+      label: nonEmptyString(rec.label) ?? nonEmptyString(rec.title) ?? nonEmptyString(rec.value),
+      id: nonEmptyString(rec.id) ?? nonEmptyString(rec.identifier),
+      type: nonEmptyString(rec.type) ?? nonEmptyString(rec.kind),
+      x,
+      y,
+      width,
+      height,
+    });
+  }
+  return out;
+}
+
+function extractStructuredElements(output: unknown): ReadonlyArray<StructuredUiElement> {
+  const rec = asRecord(output);
+  if (!rec) return [];
+  const structured = asRecord(rec.structuredContent);
+  if (structured && Array.isArray(structured.elements)) {
+    return parseElementsArray(structured.elements);
+  }
+  if (Array.isArray(rec.elements)) {
+    return parseElementsArray(rec.elements);
+  }
+  if (typeof rec.content === "string" && rec.content.trim().startsWith("{")) {
+    try {
+      const parsed = asRecord(JSON.parse(rec.content));
+      if (parsed && Array.isArray(parsed.elements)) {
+        return parseElementsArray(parsed.elements);
+      }
+    } catch {
+      // Ignore malformed JSON snippets.
+    }
+  }
+  return [];
+}
+
+function isDeliveryNotSent(output: unknown): boolean {
+  const rec = asRecord(output);
+  if (!rec) return false;
+  const structured = asRecord(rec.structuredContent);
+  if (structured?.delivery === "not_sent") return true;
+  if (rec.delivery === "not_sent") return true;
+  return false;
+}
+
+function resolveTapFromElementTree(
+  elements: ReadonlyArray<StructuredUiElement>,
+  args: Record<string, unknown> | undefined,
+): {
+  readonly x: number;
+  readonly y: number;
+  readonly bounds: IphoneControlPointRect;
+  readonly label?: string | undefined;
+} | null {
+  if (elements.length === 0) return null;
+  const targetId = nonEmptyString(args?.id)?.toLowerCase();
+  const targetText = nonEmptyString(args?.text)?.toLowerCase();
+  const targetKind = nonEmptyString(args?.kind)?.toLowerCase();
+  if (!targetId && !targetText) return null;
+
+  const kindMatches = (el: StructuredUiElement) =>
+    !targetKind || el.type?.toLowerCase() === targetKind;
+
+  const findBest = (
+    predicate: (el: StructuredUiElement) => boolean,
+  ): StructuredUiElement | undefined =>
+    elements.find((el) => kindMatches(el) && predicate(el)) ?? elements.find(predicate);
+
+  let matched: StructuredUiElement | undefined;
+  if (targetId) {
+    matched = findBest((el) => el.id?.toLowerCase() === targetId);
+  }
+  if (!matched && targetText) {
+    const escaped = targetText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const wordPattern = new RegExp(`(?:^|\\b)${escaped}(?:\\b|$)`, "i");
+    matched =
+      findBest((el) => el.label?.toLowerCase() === targetText) ??
+      findBest((el) => el.label !== undefined && wordPattern.test(el.label)) ??
+      (targetText.length >= 6
+        ? findBest((el) => el.label?.toLowerCase().includes(targetText) === true)
+        : undefined);
+  }
+  if (!matched) return null;
+
+  return {
+    x: matched.x + matched.width / 2,
+    y: matched.y + matched.height / 2,
+    bounds: {
+      x: matched.x,
+      y: matched.y,
+      width: matched.width,
+      height: matched.height,
+    },
+    ...(matched.label ? { label: matched.label } : {}),
+  };
+}
+
+const MAX_COMPACT_ELEMENTS = 80;
+
+/**
+ * Compact wire-safe overlay metadata extracted from an iphone-control dynamic_tool output.
+ * Preserves element bounds, delivery status, tapped coordinates, and screenshot geometry
+ * without carrying base64 image payloads over the thread websocket.
+ */
+export function compactIphoneControlWireOutput(
+  output: unknown,
+  toolName: string | null | undefined,
+): Record<string, unknown> | undefined {
+  if (normalizeIphoneControlToolName(toolName) === null) return undefined;
+  const result: Record<string, unknown> = {};
+
+  const rec = asRecord(output);
+  const structured = asRecord(rec?.structuredContent);
+  const delivery = structured?.delivery ?? rec?.delivery;
+  if (delivery === "sent" || delivery === "not_sent") {
+    result.delivery = delivery;
+  }
+
+  const elements = extractStructuredElements(output);
+  if (elements.length > 0) {
+    result.elements = elements.slice(0, MAX_COMPACT_ELEMENTS).map((el) => ({
+      ...(el.label ? { label: el.label.slice(0, 120) } : {}),
+      ...(el.id ? { id: el.id.slice(0, 120) } : {}),
+      ...(el.type ? { type: el.type.slice(0, 48) } : {}),
+      x: el.x,
+      y: el.y,
+      width: el.width,
+      height: el.height,
+    }));
+  }
+
+  const tapped = parseElementTapCoordinates(output);
+  if (tapped) {
+    result.tapped = tapped;
+  }
+
+  const shot = findStructuredScreenshot(output);
+  if (shot) {
+    const compactShot: Record<string, unknown> = {};
+    for (const key of ["width", "height", "point_width", "point_height", "coordinate_scale"]) {
+      const value = finiteNumber(shot[key]);
+      if (value !== undefined) compactShot[key] = value;
+    }
+    const region = parsePointRect(shot.region);
+    if (region) compactShot.region = region;
+    if (Object.keys(compactShot).length > 0) {
+      result.screenshot = compactShot;
+    }
+  }
+
+  return Object.keys(result).length > 0 ? result : undefined;
+}
+
+function parseCompactTapped(output: unknown): {
+  readonly x: number;
+  readonly y: number;
+  readonly bounds?: IphoneControlPointRect | undefined;
+  readonly label?: string | undefined;
+} | null {
+  const tapped = asRecord(asRecord(output)?.tapped);
+  if (!tapped) return null;
+  const x = finiteNumber(tapped.x);
+  const y = finiteNumber(tapped.y);
+  if (x === undefined || y === undefined) return null;
+  const bounds = parsePointRect(tapped.bounds);
+  const label = nonEmptyString(tapped.label);
+  return {
+    x,
+    y,
+    ...(bounds ? { bounds } : {}),
+    ...(label ? { label } : {}),
+  };
+}
+
 function extractGestureFromArgs(
   tool: IphoneControlToolName,
   args: Record<string, unknown> | undefined,
@@ -390,6 +587,10 @@ function extractGestureFromArgs(
       | "iphone_batch";
     readonly status: string;
     readonly timestamp?: string | undefined;
+  },
+  elementContext?: {
+    readonly previousElements: ReadonlyArray<StructuredUiElement>;
+    readonly currentElements: ReadonlyArray<StructuredUiElement>;
   },
 ): IphoneControlGesture | null {
   if (tool === "iphone_tap") {
@@ -410,7 +611,14 @@ function extractGestureFromArgs(
     };
   }
   if (tool === "iphone_tap_element") {
-    const parsed = parseElementTapCoordinates(output);
+    if (isDeliveryNotSent(output)) return null;
+    const parsed =
+      parseCompactTapped(output) ??
+      parseElementTapCoordinates(output) ??
+      (elementContext
+        ? (resolveTapFromElementTree(elementContext.previousElements, args) ??
+          resolveTapFromElementTree(elementContext.currentElements, args))
+        : null);
     if (!parsed) return null;
     const label = parsed.label ?? nonEmptyString(args?.text) ?? nonEmptyString(args?.id);
     return {
@@ -549,6 +757,7 @@ export function extractIphoneControlActivity(
   let latestScreenshot: IphoneControlScreenshot | null = null;
   let screenSize: { readonly width: number; readonly height: number } | null = null;
   let toolCallCount = 0;
+  let previousElements: ReadonlyArray<StructuredUiElement> = [];
 
   for (let index = 0; index < items.length; index++) {
     const item = items[index];
@@ -560,6 +769,8 @@ export function extractIphoneControlActivity(
     const status = nonEmptyString(item.status) ?? "completed";
     const timestamp = timestampOf(item.completedAt) ?? timestampOf(item.startedAt);
     const args = asRecord(item.input);
+    const currentElements = extractStructuredElements(item.output);
+    const elementContext = { previousElements, currentElements };
 
     latestAction = {
       id: itemId,
@@ -575,13 +786,19 @@ export function extractIphoneControlActivity(
         const stepRecord = asRecord(step);
         const stepTool = normalizeIphoneControlToolName(nonEmptyString(stepRecord?.tool));
         if (!stepTool) return;
-        const gesture = extractGestureFromArgs(stepTool, stepRecord, undefined, {
-          id: `${itemId}:step:${stepIndex}`,
-          itemId,
-          sourceTool: "iphone_batch",
-          status,
-          timestamp,
-        });
+        const gesture = extractGestureFromArgs(
+          stepTool,
+          stepRecord,
+          undefined,
+          {
+            id: `${itemId}:step:${stepIndex}`,
+            itemId,
+            sourceTool: "iphone_batch",
+            status,
+            timestamp,
+          },
+          elementContext,
+        );
         if (gesture) gestures.push(gesture);
       });
     } else if (
@@ -590,14 +807,24 @@ export function extractIphoneControlActivity(
       tool === "iphone_long_press" ||
       tool === "iphone_swipe"
     ) {
-      const gesture = extractGestureFromArgs(tool, args, item.output, {
-        id: itemId,
-        itemId,
-        sourceTool: tool,
-        status,
-        timestamp,
-      });
+      const gesture = extractGestureFromArgs(
+        tool,
+        args,
+        item.output,
+        {
+          id: itemId,
+          itemId,
+          sourceTool: tool,
+          status,
+          timestamp,
+        },
+        elementContext,
+      );
       if (gesture) gestures.push(gesture);
+    }
+
+    if (currentElements.length > 0) {
+      previousElements = currentElements;
     }
 
     const screenshot = extractMcpScreenshot(item.output, itemId, timestamp);

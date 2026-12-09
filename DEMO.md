@@ -121,9 +121,9 @@ pnpm run start
 
 ## 6. Frame Rate & Benchmark Notes (Honest Numbers)
 
-- **Real hardware (NOT measured on a physical device in this build):**
-  - **iOS 27+ Native HEVC (`ScreenStream`):** upstream `iphone-control` streams hardware-encoded HEVC directly from CoreDevice at **~60 fps** with zero host encoding.
-  - **Viewer H.264 fallback:** when the browser lacks WebCodecs HEVC decoding, `iphone-control viewer` transcodes to H.264 (~30–60 fps depending on host encoder).
+- **Real hardware (tested over Wi-Fi against `iphone-control v0.4.1` on an iOS 27 device):**
+  - **Viewer H.264 fallback (`x264` via WebCodecs in Linux Chromium):** measured **~32–73 fps** during active screen updates over Wi-Fi (idles at ~0 fps when the screen is static, since CoreDevice only sends changed frames).
+  - **iOS 27+ Native HEVC (`ScreenStream`):** upstream `iphone-control` streams hardware-encoded HEVC directly from CoreDevice at **~60 fps** with zero host encoding; Linux Chromium lacked HW HEVC decode and cleanly auto-negotiated H.264.
   - **Screenshot polling fallback (`op: "screenshot"`):** CoreDevice `capturescreenshot` on iOS 27 only supports lossless PNG (re-encoded to JPEG by the daemon); over Wi-Fi single-shot captures typically yield **~1–4 fps**, which is why the panel always prefers HEVC → H.264 → MJPEG before falling back to polling.
 - **Measured T3 bridge overhead (mock Unix socket — `pnpm run benchmark:iphone-stream` / `node apps/server/scripts/benchmark-iphone-stream.ts`):**
   - HEVC `ScreenStream` uncapped (24 KB/frame): **9,556.3 fps** (224.0 MB/s, 300 frames in 31.4 ms)

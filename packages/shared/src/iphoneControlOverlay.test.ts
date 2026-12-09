@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  compactIphoneControlWireOutput,
   extractIphoneControlActivity,
   extractMcpScreenshot,
   normalizeIphoneControlToolName,
@@ -188,5 +189,93 @@ describe("extractIphoneControlActivity", () => {
     });
     expect(state.latestGesture?.id).toBe("batch-1:step:1");
     expect(state.latestAction?.label).toBe("Batch (2 steps)");
+  });
+
+  it("resolves iphone_tap_element and batch tap steps from structuredContent.elements", () => {
+    const state = extractIphoneControlActivity([
+      {
+        id: "list-1",
+        type: "dynamic_tool",
+        toolName: "mcp__iphone-control__iphone_list_elements",
+        status: "completed",
+        input: {},
+        output: {
+          structuredContent: {
+            elements: [
+              { type: "Button", label: "Stopwatch", x: 215.5, y: 877, width: 105, height: 54 },
+            ],
+          },
+        },
+      },
+      {
+        id: "tap-stopwatch",
+        type: "dynamic_tool",
+        toolName: "mcp__iphone-control__iphone_tap_element",
+        status: "completed",
+        input: { text: "Stopwatch", then: "elements" },
+        output: {
+          structuredContent: {
+            delivery: "sent",
+            elements: [
+              { type: "Button", label: "Start", x: 340, y: 440, width: 84, height: 84 },
+              { type: "Button", label: "Stopwatch", x: 215.5, y: 877, width: 105, height: 54 },
+            ],
+          },
+        },
+      },
+      {
+        id: "tap-missed",
+        type: "dynamic_tool",
+        toolName: "mcp__iphone-control__iphone_tap_element",
+        status: "completed",
+        input: { text: "Start" },
+        output: { structuredContent: { delivery: "not_sent" } },
+      },
+      {
+        id: "batch-start",
+        type: "dynamic_tool",
+        toolName: "mcp__iphone-control__iphone_batch",
+        status: "completed",
+        input: {
+          steps: [{ tool: "iphone_tap_element", text: "Start", kind: "Button" }],
+        },
+      },
+    ]);
+
+    expect(state.gestures).toHaveLength(2);
+    expect(state.gestures[0]).toMatchObject({
+      kind: "tap",
+      tool: "iphone_tap_element",
+      label: "Stopwatch",
+      x: 268,
+      y: 904,
+      bounds: { x: 215.5, y: 877, width: 105, height: 54 },
+    });
+    expect(state.gestures[1]).toMatchObject({
+      kind: "tap",
+      tool: "iphone_batch",
+      label: "Start",
+      x: 382,
+      y: 482,
+      bounds: { x: 340, y: 440, width: 84, height: 84 },
+    });
+
+    const compacted = compactIphoneControlWireOutput(
+      {
+        content: [{ type: "image", data: "HUGE_BASE64", mimeType: "image/jpeg" }],
+        structuredContent: {
+          delivery: "sent",
+          elements: [{ type: "Button", label: "Start", x: 340, y: 440, width: 84, height: 84 }],
+          screenshot: { width: 440, height: 956, point_width: 440, point_height: 956 },
+        },
+      },
+      "mcp__iphone-control__iphone_tap_element",
+    );
+    expect(compacted).toEqual({
+      delivery: "sent",
+      elements: [{ label: "Start", type: "Button", x: 340, y: 440, width: 84, height: 84 }],
+      screenshot: { width: 440, height: 956, point_width: 440, point_height: 956 },
+    });
+    expect(compactIphoneControlWireOutput({ ok: true }, "bash")).toBeUndefined();
   });
 });

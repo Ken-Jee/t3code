@@ -24,7 +24,7 @@ import { fitDeviceFrame } from "~/components/device/deviceFrameLayout";
 import { PreviewPanelShell, type PreviewPanelMode } from "~/components/preview/PreviewPanelShell";
 import { m, type MessageResolver } from "~/i18n/messages";
 import { observeResize } from "~/lib/observeResize";
-import { useThreadVisibleTurnItems } from "~/state/entities";
+import { useThreadShell, useThreadVisibleTurnItems } from "~/state/entities";
 import {
   iphoneControlEndpointUrl,
   renewIphoneControlAccess,
@@ -104,7 +104,8 @@ export function RemoteIphonePanel(props: {
   const gt = useGT();
   const resolveMessage = useMessages();
   const access = useIphoneControlAccess(environmentId);
-  const visibleItems = useThreadVisibleTurnItems(props.threadRef);
+  const threadShell = useThreadShell(props.threadRef);
+  const visibleItems = useThreadVisibleTurnItems(threadShell ? props.threadRef : null);
   const overlayState = extractIphoneControlActivity(visibleItems.map((entry) => entry.item));
 
   const [info, setInfo] = useState<RemoteIphoneInfo | null>(null);
@@ -792,10 +793,7 @@ export function RemoteIphonePanel(props: {
               {overlayState.latestAction ? (
                 overlayState.latestAction.label
               ) : (
-                <T>
-                  <Var>{Math.round(pointWidth)}</Var>×<Var>{Math.round(pointHeight)}</Var> pt ·
-                  Waiting for agent gestures
-                </T>
+                <T>Waiting for agent gestures</T>
               )}
             </span>
             {simulated ? (

@@ -41,7 +41,7 @@ export function buildIphoneControlMcpServer(
   } else {
     const socketPath = config.socketPath.trim();
     if (socketPath.length > 0) {
-      env.push({ name: "IPHONE_CONTROL_SOCKET", value: socketPath, sensitive: false });
+      env.push({ name: "ICTL_SOCKET", value: socketPath, sensitive: false });
     }
   }
 

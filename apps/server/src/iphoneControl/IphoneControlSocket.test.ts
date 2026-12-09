@@ -108,6 +108,34 @@ describe("IphoneControlProtocol", () => {
       width: 393,
       height: 852,
     });
+
+    // Real iphone-control v0.4.1 /api/info returns video as an encoder string (e.g. "x264") and model_name.
+    const liveShape = parseViewerInfoPayload(
+      {
+        udid: "TEST-UDID-003",
+        device: "iPhone",
+        model_name: "iPhone Pro",
+        state: "Ready",
+        link: "wifi",
+        width: 440,
+        height: 956,
+        device_video: true,
+        video: "x264",
+        display: { width: 440, height: 956, rotation: 0 },
+      },
+      { enabled: true, pollIntervalMs: 250 },
+    );
+    expect(liveShape).toMatchObject({
+      transport: "viewer",
+      connected: true,
+      udid: "TEST-UDID-003",
+      name: "iPhone Pro",
+      route: "native",
+      deviceVideo: true,
+      video: true,
+      width: 440,
+      height: 956,
+    });
   });
 });
 
