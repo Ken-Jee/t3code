@@ -27,6 +27,7 @@ const RIGHT_PANEL_KINDS = [
   "file",
   "preview",
   "device",
+  "remote-iphone",
   "terminal",
   "pull-request",
   "pull-requests",
@@ -52,6 +53,7 @@ export type RightPanelSurface =
   | { id: `browser:${string}`; kind: "preview"; resourceId: string }
   | { id: "browser:new"; kind: "preview"; resourceId: null }
   | { id: "device" | `device:${string}`; kind: "device"; target?: DeviceTabTarget; title?: string }
+  | { id: "remote-iphone"; kind: "remote-iphone" }
   | {
       id: `terminal:${string}`;
       kind: "terminal";
@@ -352,6 +354,8 @@ const singletonSurface = (
       return { id: "pull-requests", kind };
     case "device":
       return { id: "device", kind };
+    case "remote-iphone":
+      return { id: "remote-iphone", kind };
   }
 };
 

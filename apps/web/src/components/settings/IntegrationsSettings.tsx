@@ -1,10 +1,13 @@
+import { useAtomValue } from "@effect/atom-react";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
 import { DeviceHostUpdates } from "../device/DeviceHostUpdates";
 import { DeviceToolVersions } from "../device/DeviceToolVersions";
 import { useScopedSettings, useUpdateScopedSettings } from "./useScopedSettings";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { DeviceSourcesSettings } from "./DeviceSourcesSettings";
+import { RemoteIphoneSettingsSection } from "./RemoteIphoneSettingsSection";
 import {
+  AuthProvidersManageScope,
   AuthSettingsWriteScope,
   BrowserImportFailureReason,
   BROWSER_PROFILE_MAX_COUNT,
@@ -21,6 +24,7 @@ import {
   DEFAULT_BROWSER_RECORDING_FRAME_RATE,
   DEFAULT_BROWSER_SEARCH_ENGINE,
   DEFAULT_BROWSER_VIEWPORT,
+  DEFAULT_IPHONE_CONTROL_SETTINGS,
   DEFAULT_PREVIEW_APPEARANCE,
   DEFAULT_PREVIEW_ZOOM_FACTOR,
   DEFAULT_SERVER_SETTINGS,
@@ -51,6 +55,7 @@ import { previewBridge } from "~/components/preview/previewBridge";
 import { cn, randomUUID } from "~/lib/utils";
 import { useEnvironments, usePrimaryEnvironment } from "~/state/environments";
 import { deviceEnvironment, useDeviceState } from "~/state/device";
+import { serverEnvironment } from "~/state/server";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { formatEnvironmentQueryError } from "~/state/query";
@@ -884,7 +889,33 @@ function DeviceIntegrationSettings() {
         supportsEas={state.supportsEasHosts === true}
         supportsSimlock={state.supportsSimlockHosts === true}
       />
+      {environmentId ? (
+        <RemoteIphoneDeviceSettings key={environmentId} environmentId={environmentId} />
+      ) : null}
     </>
+  );
+}
+
+function RemoteIphoneDeviceSettings({ environmentId }: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const { scope } = useSettingsScope();
+  const settings = useAtomValue(serverEnvironment.settingsValueAtom(environmentId));
+  const canManageProviders = useEnvironmentScope(environmentId, AuthProvidersManageScope);
+  const projectScoped = scope.kind === "project" || scope.kind === "checkout";
+  const canEdit = canManageProviders && settings !== null && !projectScoped;
+  const disabledReason = !canManageProviders
+    ? gt`This connection lacks permission to change Remote iPhone settings on the selected environment.`
+    : projectScoped
+      ? gt`Remote iPhone applies to the whole environment. Select All projects to change it.`
+      : undefined;
+
+  return (
+    <RemoteIphoneSettingsSection
+      environmentId={environmentId}
+      config={settings?.iphoneControl ?? DEFAULT_IPHONE_CONTROL_SETTINGS}
+      canEdit={canEdit}
+      disabledReason={disabledReason}
+    />
   );
 }
 

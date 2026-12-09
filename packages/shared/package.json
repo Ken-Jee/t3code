@@ -20,6 +20,10 @@
       "types": "./src/png.ts",
       "import": "./src/png.ts"
     },
+    "./iphoneControlOverlay": {
+      "types": "./src/iphoneControlOverlay.ts",
+      "import": "./src/iphoneControlOverlay.ts"
+    },
     "./pullRequestAnchor": {
       "types": "./src/pullRequestAnchor.ts",
       "import": "./src/pullRequestAnchor.ts"

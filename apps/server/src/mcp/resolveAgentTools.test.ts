@@ -1,5 +1,7 @@
 import {
+  DEFAULT_IPHONE_CONTROL_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
+  McpServerName,
   ProjectId,
   ProviderInstanceId,
   type ServerProvider,
@@ -7,7 +9,11 @@ import {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { listAgentTools, resolveAgentTools } from "./resolveAgentTools.ts";
+import {
+  buildIphoneControlMcpServer,
+  listAgentTools,
+  resolveAgentTools,
+} from "./resolveAgentTools.ts";
 
 const projectId = ProjectId.make("project-a");
 const claude = ProviderInstanceId.make("claudeAgent");
@@ -89,5 +95,63 @@ describe("listAgentTools", () => {
     expect(
       resolveAgentTools(settings, projectId, overrides).servers.map((server) => server.name),
     ).toEqual(["github", "tracker"]);
+  });
+
+  it("injects the built-in iphone-control MCP server when opt-in settings are enabled", () => {
+    const local = buildIphoneControlMcpServer({
+      ...DEFAULT_IPHONE_CONTROL_SETTINGS,
+      enabled: true,
+      binaryPath: "/usr/local/bin/iphone-control",
+      socketPath: "/tmp/ctl.sock",
+      devTools: true,
+    });
+    expect(local).toEqual({
+      name: McpServerName.make("iphone-control"),
+      transport: {
+        type: "stdio",
+        command: "/usr/local/bin/iphone-control",
+        args: ["mcp"],
+        env: [
+          { name: "IPHONE_CONTROL_SOCKET", value: "/tmp/ctl.sock", sensitive: false },
+          { name: "IPHONE_CONTROL_DEV_TOOLS", value: "1", sensitive: false },
+        ],
+      },
+    });
+
+    const remote = buildIphoneControlMcpServer({
+      ...DEFAULT_IPHONE_CONTROL_SETTINGS,
+      enabled: true,
+      connectionMode: "remote",
+      viewerUrl: "https://<iphone-host>:8200",
+      viewerToken: "sample-token-placeholder",
+    });
+    expect(remote?.transport).toEqual({
+      type: "stdio",
+      command: "iphone-control",
+      args: ["mcp", "--url", "https://<iphone-host>:8200"],
+      env: [
+        {
+          name: "IPHONE_CONTROL_VIEWER_TOKEN",
+          value: "sample-token-placeholder",
+          sensitive: true,
+        },
+      ],
+    });
+
+    const enabledSettings: ServerSettings = {
+      ...DEFAULT_SERVER_SETTINGS,
+      iphoneControl: {
+        ...DEFAULT_IPHONE_CONTROL_SETTINGS,
+        enabled: true,
+      },
+    };
+    expect(resolveAgentTools(enabledSettings, null).servers.map((server) => server.name)).toEqual([
+      "iphone-control",
+    ]);
+    expect(
+      resolveAgentTools(enabledSettings, null, {
+        mcpServers: { [McpServerName.make("iphone-control")]: false },
+      }).servers,
+    ).toEqual([]);
   });
 });

@@ -2,18 +2,67 @@ import {
   type AgentToolsList,
   type AgentToolsMcpServer,
   type AgentToolsSkill,
+  type IphoneControlSettings,
+  McpServerName,
   mcpServerTransportSummary,
   type ProjectId,
   type ProviderInstanceId,
   type ResolvedMcpServer,
   type ServerProvider,
   type ServerSettings,
+  settingsSecretLiteral,
   type ThreadToolOverrides,
 } from "@t3tools/contracts";
 import { applyThreadToolOverrides, isSkillDisabled } from "@t3tools/shared/agentTools";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import type { McpProviderSessionTools } from "@t3tools/provider-core/server/mcpSession";
+
+const BUILTIN_IPHONE_CONTROL_MCP_SERVER_NAME = McpServerName.make("iphone-control");
+
+const UDID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{16}$|^[0-9a-f]{40}$/i;
+
+export function buildIphoneControlMcpServer(
+  config: IphoneControlSettings,
+): ResolvedMcpServer | null {
+  if (!config.enabled) return null;
+  const command = config.binaryPath.trim() || "iphone-control";
+  const viewerUrl = config.viewerUrl.trim();
+  const useRemote = config.connectionMode === "remote" && viewerUrl.length > 0;
+  const args = useRemote ? ["mcp", "--url", viewerUrl] : ["mcp"];
+  const env: Array<{ readonly name: string; readonly value: string; readonly sensitive: boolean }> =
+    [];
+
+  if (useRemote) {
+    const token = settingsSecretLiteral(config.viewerToken).trim();
+    if (token.length > 0) {
+      env.push({ name: "IPHONE_CONTROL_VIEWER_TOKEN", value: token, sensitive: true });
+    }
+  } else {
+    const socketPath = config.socketPath.trim();
+    if (socketPath.length > 0) {
+      env.push({ name: "IPHONE_CONTROL_SOCKET", value: socketPath, sensitive: false });
+    }
+  }
+
+  const deviceAddress = config.deviceAddress.trim();
+  if (UDID_PATTERN.test(deviceAddress)) {
+    env.push({ name: "IPHONE_UDID", value: deviceAddress, sensitive: false });
+  }
+  if (config.devTools) {
+    env.push({ name: "IPHONE_CONTROL_DEV_TOOLS", value: "1", sensitive: false });
+  }
+
+  return {
+    name: BUILTIN_IPHONE_CONTROL_MCP_SERVER_NAME,
+    transport: {
+      type: "stdio",
+      command,
+      args,
+      env,
+    },
+  };
+}
 
 /**
  * A thread's tools from secret-materialized settings: project overrides, then
@@ -31,8 +80,20 @@ export function resolveAgentTools(
   );
   const servers: ResolvedMcpServer[] = Object.entries(effective.mcpServers)
     .filter(([, server]) => server.enabled)
-    .map(([name, server]) => ({ name, transport: server.transport }))
-    .toSorted((left, right) => left.name.localeCompare(right.name));
+    .map(([name, server]) => ({ name, transport: server.transport }));
+
+  const builtInIphone = buildIphoneControlMcpServer(settings.iphoneControl);
+  const explicitOverride = Object.hasOwn(
+    effective.mcpServers,
+    BUILTIN_IPHONE_CONTROL_MCP_SERVER_NAME,
+  );
+  const threadDisabled =
+    threadOverrides?.mcpServers?.[BUILTIN_IPHONE_CONTROL_MCP_SERVER_NAME] === false;
+  if (builtInIphone !== null && !explicitOverride && !threadDisabled) {
+    servers.push(builtInIphone);
+  }
+
+  servers.sort((left, right) => left.name.localeCompare(right.name));
   return agentTools(servers, effective.disabledSkills);
 }
 
@@ -70,8 +131,8 @@ export function listAgentTools(input: {
     input.projectId === null
       ? undefined
       : input.settings.projectSettingsOverrides[input.projectId]?.mcpServers;
-  const mcpServers = Object.entries(project.mcpServers)
-    .map(([name, server]): AgentToolsMcpServer => {
+  const mcpServers = Object.entries(project.mcpServers).map(
+    ([name, server]): AgentToolsMcpServer => {
       const own = projectEntries !== undefined && Object.hasOwn(projectEntries, name);
       return {
         name,
@@ -80,8 +141,23 @@ export function listAgentTools(input: {
         settingsEnabled: server.enabled,
         enabled: effective.mcpServers[name]!.enabled,
       };
-    })
-    .toSorted(byName);
+    },
+  );
+  const builtInIphone = buildIphoneControlMcpServer(input.settings.iphoneControl);
+  if (
+    builtInIphone !== null &&
+    !Object.hasOwn(project.mcpServers, BUILTIN_IPHONE_CONTROL_MCP_SERVER_NAME)
+  ) {
+    const threadOverride = input.overrides?.mcpServers?.[BUILTIN_IPHONE_CONTROL_MCP_SERVER_NAME];
+    mcpServers.push({
+      name: builtInIphone.name,
+      summary: mcpServerTransportSummary(builtInIphone.transport),
+      definedBy: "settings",
+      settingsEnabled: true,
+      enabled: threadOverride ?? true,
+    });
+  }
+  mcpServers.sort(byName);
   const skills = new Map<
     string,
     { name: string; description?: string; providers: ProviderInstanceId[] }

@@ -1109,6 +1109,45 @@ export const ObservabilitySettings = Schema.Struct({
 });
 export type ObservabilitySettings = typeof ObservabilitySettings.Type;
 
+export const IphoneControlConnectionMode = Schema.Literals(["local", "remote"]);
+export type IphoneControlConnectionMode = typeof IphoneControlConnectionMode.Type;
+
+export const IphoneControlPollIntervalMs = Schema.Int.check(
+  Schema.isBetween({ minimum: 50, maximum: 2000 }),
+);
+
+export const IphoneControlSettings = Schema.Struct({
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  binaryPath: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  connectionMode: IphoneControlConnectionMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed("local" as const)),
+  ),
+  deviceAddress: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  viewerUrl: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  viewerToken: SettingsSecretValue.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  socketPath: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+  pollIntervalMs: IphoneControlPollIntervalMs.pipe(Schema.withDecodingDefault(Effect.succeed(250))),
+  devTools: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+});
+export type IphoneControlSettings = typeof IphoneControlSettings.Type;
+
+export const DEFAULT_IPHONE_CONTROL_SETTINGS: IphoneControlSettings = Schema.decodeSync(
+  IphoneControlSettings,
+)({});
+
+export const IphoneControlSettingsPatch = Schema.Struct({
+  enabled: Schema.optionalKey(Schema.Boolean),
+  binaryPath: Schema.optionalKey(TrimmedString),
+  connectionMode: Schema.optionalKey(IphoneControlConnectionMode),
+  deviceAddress: Schema.optionalKey(TrimmedString),
+  viewerUrl: Schema.optionalKey(TrimmedString),
+  viewerToken: Schema.optionalKey(SettingsSecretValue),
+  socketPath: Schema.optionalKey(TrimmedString),
+  pollIntervalMs: Schema.optionalKey(IphoneControlPollIntervalMs),
+  devTools: Schema.optionalKey(Schema.Boolean),
+});
+export type IphoneControlSettingsPatch = typeof IphoneControlSettingsPatch.Type;
+
 export const SourceControlWritingStyleMode = Schema.Literals([
   "repo_conventions",
   "conventional_commits",
@@ -1715,6 +1754,10 @@ export const ServerSettings = Schema.Struct({
   usageModelFilter: ForwardCompatibleOptional(UsageModelFilter),
   /** MCP servers T3 adds to every provider session, keyed by server name. */
   mcpServers: McpServers.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  /** Built-in opt-in iphone-control integration for driving and streaming a real iPhone. */
+  iphoneControl: IphoneControlSettings.pipe(
+    Schema.withDecodingDefault(Effect.succeed(DEFAULT_IPHONE_CONTROL_SETTINGS)),
+  ),
   /** Skill names hidden from every agent on this environment. */
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
 });
@@ -1744,6 +1787,7 @@ const SPARSE_NESTED_SETTINGS_KEYS: ReadonlySet<string> = new Set([
   "cloudSpeechCredentials",
   "observability",
   "sourceControlWritingStyle",
+  "iphoneControl",
 ]);
 
 const LEGACY_PROJECT_OVERRIDE_KEYS = [
@@ -2358,6 +2402,7 @@ export const ServerSettingsPatch = Schema.Struct({
    * sent back with `valueRedacted` and no value keeps its stored secret.
    */
   mcpServers: Schema.optionalKey(Schema.Record(McpServerName, Schema.NullOr(McpServerConfig))),
+  iphoneControl: Schema.optionalKey(IphoneControlSettingsPatch),
   disabledSkills: Schema.optionalKey(DisabledSkills),
 });
 export type ServerSettingsPatch = typeof ServerSettingsPatch.Type;
@@ -2395,7 +2440,8 @@ export function requiredScopesForServerSettingsPatch(
       key === "textGenerators" ||
       key === "secretProviders" ||
       // A server is a command T3 runs for every agent, like a provider binary.
-      key === "mcpServers"
+      key === "mcpServers" ||
+      key === "iphoneControl"
     ) {
       changesProviders = true;
     } else {

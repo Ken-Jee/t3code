@@ -45,6 +45,9 @@ const DiffPanel = lazy(() => import("../DiffPanel"));
 const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
+const RemoteIphonePanel = lazy(() =>
+  import("../iphone/RemoteIphonePanel").then((module) => ({ default: module.RemoteIphonePanel })),
+);
 const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
 const IssueDetailPanel = lazy(() => trackRequiredChunkLoad(loadIssueDetailPanel));
@@ -289,6 +292,12 @@ export function RightPanelSurfaceContent(props: {
               useRightPanelStore.getState().show(threadRef);
             }}
           />
+        </Suspense>
+      );
+    case "remote-iphone":
+      return (
+        <Suspense fallback={null}>
+          <RemoteIphonePanel mode="embedded" threadRef={threadRef} visible={visible} />
         </Suspense>
       );
     case "files":

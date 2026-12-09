@@ -1228,6 +1228,14 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "remote-iphone",
+    title: msg("Remote iPhone"),
+    to: "/settings/devices",
+    scope: "environment-defaults",
+    environmentOnly: true,
+    searchTerms: [msg("iphone control ios real device wifi usb live stream viewer socket mcp")],
+  },
+  {
     id: "agent-browser-access",
     title: msg("Agent browser access"),
     to: "/settings/browser",
